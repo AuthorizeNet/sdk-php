@@ -107,7 +107,9 @@ class HttpClient
             }
 
         }
-        curl_close($curl_request);
+        if (PHP_VERSION_ID <= 80000) {
+            curl_close($curl_request);
+        }
 
         return $xmlResponse;
     }
