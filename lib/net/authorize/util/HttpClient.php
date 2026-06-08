@@ -65,16 +65,27 @@ class HttpClient
         $xmlResponse = "";
 
         $post_url = $this->_getPostUrl();
+
+        // SECURITY: Enforce HTTPS — reject any non-TLS endpoint to prevent
+        // credential/cardholder-data transmission in cleartext (PCI DSS 4.1).
+        if (strpos($post_url, 'https://') !== 0) {
+            $this->logger->error("SECURITY: Refusing to send request — endpoint URL does not use HTTPS: " . parse_url($post_url, PHP_URL_SCHEME) . "://***");
+            return false;
+        }
+
         $curl_request = curl_init($post_url);
         curl_setopt($curl_request, CURLOPT_POSTFIELDS, $xmlRequest);
         curl_setopt($curl_request, CURLOPT_HEADER, 0);
         curl_setopt($curl_request, CURLOPT_TIMEOUT, 45);
         curl_setopt($curl_request, CURLOPT_RETURNTRANSFER, 1);
         curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
 
         $this->logger->info(sprintf(" Url: %s", $post_url));
-        // Do not log requests that could contain CC info.
-        $this->logger->info(sprintf("Request to AnetApi: \n%s", $xmlRequest));
+        // SECURITY: Do not log raw request body — it contains sensitive payment data
+        // (cardNumber, cardCode, transactionKey, accountNumber, expirationDate).
+        // Log only payload length for debugging purposes.
+        $this->logger->info(sprintf("Request to AnetApi: payloadLength=%d", strlen($xmlRequest)));
 
         if ($this->VERIFY_PEER) {
             curl_setopt($curl_request, CURLOPT_CAINFO, dirname(dirname(__FILE__)) . '/../../ssl/cert.pem');
@@ -93,7 +104,10 @@ class HttpClient
         {
             $this->logger->info("Sending http request via Curl");
             $xmlResponse = curl_exec($curl_request);
-            $this->logger->info("Response from AnetApi: $xmlResponse");
+            // SECURITY: Do not log raw response body — it may contain sensitive payment data.
+            // Log only response length and HTTP status for debugging purposes.
+            $httpCode = curl_getinfo($curl_request, CURLINFO_HTTP_CODE);
+            $this->logger->info(sprintf("Response from AnetApi: httpStatus=%d, responseLength=%d", $httpCode, strlen($xmlResponse ?: '')));
 
         } catch (\Exception $ex)
         {
